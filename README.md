@@ -101,6 +101,21 @@ The command exits with status 1 when any element fails, so it can gate a model's
 
 `closedloop.sizing` and the browser page `web/index.html` compute the crop area needed to balance crew oxygen demand, carbon dioxide output, and food demand at steady state. Biomass composition is an input, written per carbon as CH_xO_yN_z with an ammonium or nitrate nitrogen source. The default is carbohydrate. Mineral content is ignored, and the result is a steady-state estimate. `tests/test_sizing.py` confirms that the synthesis reaction balances for every composition tested, and `tests/test_web_sizing.py` checks the browser arithmetic against the Python function.
 
+## Closure calculator (browser)
+
+`web/closure.html` computes the element budget and closure of a pasted or uploaded ledger, and fits an exchange rate to a tracer decay record. It runs in the browser, sends no data anywhere, and prints as a report. `web/closure.js` is a port of `closedloop.chem`, `closedloop.metrics`, and `closedloop.leak`. `tests/test_web_closure.py` runs it under Node and compares molar masses, budgets, closure, and the leak fit with the Python functions.
+
+## Audit report
+
+```
+python -m closedloop.audit stocks.csv --boundary boundary.csv \
+    --report audit.html --subject "Model X, run 12" --prepared-for "Client"
+```
+
+After installation the same command is available as `closedloop-audit`, which avoids a harmless runpy warning that the `python -m` form prints.
+
+The report states the verdict, lists each element with its residual and tolerance, plots residual against time, describes the method and its scope, and records the SHA-256 digest of each input file. `cl.render_report(result, subject=...)` does the same from Python.
+
 ## Verification
 
 - Molar masses are tested against sums of standard atomic weights.

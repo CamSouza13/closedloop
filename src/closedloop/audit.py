@@ -9,6 +9,7 @@ in inventory departs from the cumulative boundary flux.
 Command line::
 
     python -m closedloop.audit stocks.csv --boundary boundary.csv --unit mol
+    python -m closedloop.audit stocks.csv --report audit.html --subject "Model X"
 """
 from __future__ import annotations
 
@@ -124,13 +125,31 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--unit", default="mol", help="mol (default) or a mass unit")
     p.add_argument("--rtol", type=float, default=1e-6)
     p.add_argument("--atol", type=float, default=1e-9)
+    p.add_argument("--report", help="write an HTML audit report to this path")
+    p.add_argument("--subject", help="what was audited; required with --report")
+    p.add_argument("--prepared-for")
+    p.add_argument("--prepared-by")
     a = p.parse_args(argv)
+    if a.report and not a.subject:
+        p.error("--report requires --subject")
     stocks = pd.read_csv(a.stocks)
     boundary = pd.read_csv(a.boundary) if a.boundary else None
     result = audit_conservation(stocks, boundary, unit=a.unit, rtol=a.rtol, atol=a.atol)
     with pd.option_context("display.width", 200, "display.float_format", "{:.6g}".format):
         print(result.summary)
     print("PASS" if result.passed else "FAIL")
+    if a.report:
+        from pathlib import Path
+
+        from .audit_report import file_digest, render_report
+
+        inputs = {Path(a.stocks).name: file_digest(a.stocks)}
+        if a.boundary:
+            inputs[Path(a.boundary).name] = file_digest(a.boundary)
+        Path(a.report).write_text(render_report(
+            result, subject=a.subject, unit=a.unit, rtol=a.rtol, atol=a.atol,
+            prepared_for=a.prepared_for, prepared_by=a.prepared_by, inputs=inputs), encoding="utf-8")
+        print(f"report written to {a.report}")
     return 0 if result.passed else 1
 
 

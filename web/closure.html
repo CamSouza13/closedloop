@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Closure calculator</title>
+<style>
+:root{--fg:#1a1a1a;--mut:#5c5c5c;--line:#d0d0d0;--bg:#fff;--soft:#f4f4f2;--bad:#8a1c1c;--ok:#1d5b2e}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);background:var(--bg);margin:0}
+main{max-width:960px;margin:0 auto;padding:24px 20px 60px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px}
+p.lead{color:var(--mut);margin:0 0 18px}label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:4px;width:100%;background:#fff;color:var(--fg)}
+textarea{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:150px}
+button{font:inherit;padding:7px 14px;border:1px solid var(--fg);border-radius:4px;background:var(--fg);color:#fff;cursor:pointer;margin:10px 8px 0 0}
+button.alt{background:#fff;color:var(--fg)}table{border-collapse:collapse;width:100%;margin:8px 0;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--line);font-size:14px}th{font-weight:600;background:var(--soft)}
+td.num,th.num{text-align:right}.error{color:var(--bad);margin:10px 0;font-weight:600}.note{color:var(--mut);font-size:13px}
+.warn{color:var(--bad)}.pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}
+nav.tabs button{background:#fff;color:var(--fg);margin:0 6px 12px 0}nav.tabs button.on{background:var(--fg);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}.hide{display:none}
+@media print{button,nav.tabs,.noprint{display:none!important}main{padding:0}textarea{display:none}}
+</style></head><body><main>
+<h1>Closure calculator</h1>
+<p class="lead">Element closure from a mass-transfer ledger, and exchange rate from a tracer decay record. All computation runs in this browser. No data leaves the page.</p>
+<nav class="tabs"><button data-k="ledger" class="on">Ledger closure</button><button data-k="leak">Leak rate</button></nav>
+
+<section id="ledger">
+<p class="note">One row per transfer over the accounting period. Columns: <code>source</code>, <code>sink</code>, <code>species</code> (chemical formula), <code>mass</code> (any one mass unit). Comma or tab separated.</p>
+<label for="ledgerText">Ledger</label><textarea id="ledgerText"></textarea>
+<input type="file" id="ledgerFile" accept=".csv,.tsv,.txt" class="noprint">
+<div class="grid">
+<div><label for="boundary">Boundary compartment name</label><input id="boundary" value="external"></div>
+<div><label for="consumers">Consumer compartments (comma separated)</label><input id="consumers"></div>
+<div><label for="label">Report label (optional)</label><input id="label"></div>
+</div>
+<button id="goLedger">Calculate</button><button class="alt" id="exLedger">Load synthetic example</button><button class="alt" id="print1">Print report</button>
+</section>
+
+<section id="leak" class="hide">
+<p class="note">Columns: <code>time</code>, <code>concentration</code>. The fit is log-linear on concentration above ambient. Points at or below ambient are excluded.</p>
+<label for="leakText">Tracer record</label><textarea id="leakText"></textarea>
+<input type="file" id="leakFile" accept=".csv,.tsv,.txt" class="noprint">
+<div class="grid">
+<div><label for="ambient">Ambient concentration</label><input id="ambient" type="number" value="0" step="any"></div>
+<div><label for="tunit">Time unit label</label><input id="tunit" value="h"></div>
+</div>
+<button id="goLeak">Fit</button><button class="alt" id="exLeak">Load synthetic example</button><button class="alt" id="print2">Print report</button>
+</section>
+
+<div id="error" class="error" role="alert"></div>
+<div id="out"></div>
+<p class="note">The example data are synthetic and describe no real facility. Definitions: closure = 1 - resupplied / demand, per element, where demand is the element mass delivered to the consumer compartments and resupplied is the element mass imported across the boundary. Cycling fraction = internal / (internal + imports).</p>
+</main>
+<script src="closure.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var EX_LEDGER = "source,sink,species,mass\nexternal,crew,H2O,1.0\nwater_recovery,crew,H2O,24.0\ncrew,water_recovery,H2O,24.5\nplants,crew,O2,5.6\nexternal,crew,O2,0.4\ncrew,plants,CO2,7.0\ncrew,external,CO2,0.9\nplants,crew,CH2O,3.0\nexternal,crew,CH2O,2.0\n";
+  var EX_LEAK = "time,concentration\n0,2000\n4,1815\n8,1650\n12,1502\n16,1370\n20,1252\n24,1146\n";
+  function fmt(v, d) { if (v === null || v === undefined) return ""; if (!isFinite(v)) return "infinite"; return String(parseFloat(Number(v).toPrecision(d || 5))); }
+  function table(head, rows) {
+    var h = "<table><thead><tr>" + head.map(function (c, i) { return "<th" + (i ? ' class="num"' : "") + ">" + c + "</th>"; }).join("") + "</tr></thead><tbody>";
+    rows.forEach(function (r) { h += "<tr>" + r.map(function (c, i) { return "<td" + (i ? ' class="num"' : "") + ">" + c + "</td>"; }).join("") + "</tr>"; });
+    return h + "</tbody></table>";
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function stamp() { return '<p class="note">Computed with closedloop ' + Closure.version + " (Cameron Souza, https://github.com/CamSouza13/closedloop) on " + new Date().toISOString().slice(0, 10) + ".</p>"; }
+  function run(fn) { $("error").textContent = ""; $("out").innerHTML = ""; try { fn(); } catch (e) { $("error").textContent = e.message; } }
+
+  function ledger() {
+    var led = Closure.readLedger(Closure.parseCSV($("ledgerText").value));
+    var boundary = $("boundary").value.trim() || "external";
+    var comps = Closure.compartments(led);
+    if (comps.indexOf(boundary) < 0) throw new Error("no row uses the boundary compartment '" + boundary + "'");
+    var budget = Closure.elementBudget(led, boundary), h = "";
+    if ($("label").value.trim()) h += "<h2>" + esc($("label").value.trim()) + "</h2>";
+    h += "<h2>Element budget</h2>" + table(["Element", "Imports", "Exports", "Internal", "Net accumulation", "Cycling fraction"],
+      Object.keys(budget).sort().map(function (el) { var b = budget[el]; return [el, fmt(b.imports), fmt(b.exports), fmt(b.internal), fmt(b.net_accumulation), fmt(b.cycling_fraction, 4)]; }));
+    var consumers = $("consumers").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    if (consumers.length) {
+      consumers.forEach(function (c) { if (comps.indexOf(c) < 0) throw new Error("consumer compartment '" + c + "' does not appear in the ledger"); });
+      var cl = Closure.elementClosure(led, consumers, boundary);
+      h += "<h2>Closure for " + esc(consumers.join(", ")) + "</h2>" + table(["Element", "Demand", "Resupplied", "Closure"],
+        Object.keys(cl).sort().map(function (el) { return [el, fmt(cl[el].demand), fmt(cl[el].resupplied), fmt(cl[el].closure, 4)]; }));
+      if (Object.keys(cl).some(function (el) { return cl[el].closure < 0; })) h += '<p class="warn">A negative closure means imports exceeded consumer demand during the period.</p>';
+    } else h += '<p class="note">Enter consumer compartments to compute closure. Compartments in this ledger: ' + esc(comps.join(", ")) + ".</p>";
+    h += '<p class="note">' + led.length + " transfers, " + comps.length + " compartments, boundary '" + esc(boundary) + "'. Masses are in the unit of the ledger.</p>" + stamp();
+    $("out").innerHTML = h;
+  }
+  function leak() {
+    var rec = Closure.parseCSV($("leakText").value);
+    if (!("time" in rec[0]) || !("concentration" in rec[0])) throw new Error("the record needs the columns time and concentration");
+    var t = rec.map(function (r) { return Number(r.time); }), c = rec.map(function (r) { return Number(r.concentration); });
+    var amb = Number($("ambient").value || 0), u = esc($("tunit").value.trim() || "time unit");
+    var f = Closure.fitLeakRate(t, c, amb);
+    var h = "<h2>Exchange rate</h2>" + table(["Quantity", "Value"], [
+      ["Exchange rate k (per " + u + ")", fmt(f.rate)], ["Standard error of k", fmt(f.rate_stderr, 3)],
+      ["Half-life (" + u + ")", fmt(f.half_life)], ["R squared", fmt(f.r_squared, 5)], ["Points used", f.n + " of " + t.length]]);
+    if (f.rate <= 0) h += '<p class="warn">The fitted rate is not positive. The record does not show decay toward ambient.</p>';
+    if (f.r_squared < 0.95) h += '<p class="warn">R squared is below 0.95. A single-exponential decay describes this record poorly.</p>';
+    $("out").innerHTML = h + stamp();
+  }
+  function readFile(input, target) { input.addEventListener("change", function () { var f = input.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { $(target).value = r.result; }; r.readAsText(f); }); }
+  document.querySelectorAll("nav.tabs button").forEach(function (b) { b.addEventListener("click", function () {
+    document.querySelectorAll("nav.tabs button").forEach(function (x) { x.classList.toggle("on", x === b); });
+    $("ledger").classList.toggle("hide", b.dataset.k !== "ledger"); $("leak").classList.toggle("hide", b.dataset.k !== "leak");
+    $("out").innerHTML = ""; $("error").textContent = ""; }); });
+  $("goLedger").addEventListener("click", function () { run(ledger); });
+  $("goLeak").addEventListener("click", function () { run(leak); });
+  $("exLedger").addEventListener("click", function () { $("ledgerText").value = EX_LEDGER; $("consumers").value = "crew"; $("boundary").value = "external"; run(ledger); });
+  $("exLeak").addEventListener("click", function () { $("leakText").value = EX_LEAK; $("ambient").value = "420"; run(leak); });
+  $("print1").addEventListener("click", function () { window.print(); }); $("print2").addEventListener("click", function () { window.print(); });
+  readFile($("ledgerFile"), "ledgerText"); readFile($("leakFile"), "leakText");
+})();
+</script></body></html>
