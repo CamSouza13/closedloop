@@ -1,0 +1,100 @@
+# closedloop
+
+Element accounting, closure metrics, and mass-balance simulation for closed ecological systems.
+
+Status: version 0.1.0. Not yet published to PyPI. No distribution named `closedloop` existed on PyPI on 2026-11-29.
+
+## Install
+
+```
+pip install -e ".[test]"
+pytest
+```
+
+Requires Python 3.10 or later, NumPy, SciPy, and pandas.
+
+## Modules
+
+### `closedloop.chem`
+
+Parses chemical formulas into element counts and charge. Supports decimal subscripts (`CH1.8O0.5N0.2`), parentheses (`Ca(OH)2`), and charges (`NH4+`, `SO4^2-`).
+
+```python
+from closedloop import molar_mass, element_mass
+molar_mass("C6H12O6")            # g/mol
+element_mass("CO2", 1000.0)      # mass of C and O in 1000 units of CO2
+```
+
+### `closedloop.metrics`
+
+Computes per-element budgets and closure from a transfer ledger. The ledger has one row per transfer with the columns `source`, `sink`, `species`, and `mass`. The compartment named `external` is the outside of the system boundary.
+
+```python
+import pandas as pd, closedloop as cl
+
+ledger = pd.DataFrame(
+    [("external", "crew", "CH2O", 30.0),
+     ("crop", "crew", "CH2O", 70.0),
+     ("crew", "crop", "CO2", 100.0)],
+    columns=["source", "sink", "species", "mass"],
+)
+cl.element_budget(ledger)                       # imports, exports, internal, cycling fraction
+cl.element_closure(ledger, consumers=["crew"])  # 1 - resupplied / demand, per element
+```
+
+Closure is defined here as `1 - resupplied / required`. Check this against the definition used in any study before comparing values.
+
+Also included: `material_closure`, `residence_time`, and `time_to_depletion`.
+
+### `closedloop.leak`
+
+Fits the air exchange rate of a sealed volume from a tracer decay record. The model is a well-mixed volume with a constant exchange rate and no internal tracer source.
+
+```python
+fit = cl.fit_leak_rate(hours, co2_ppm, ambient=420.0)
+fit.rate, fit.half_life, fit.r_squared
+```
+
+### `closedloop.sim`
+
+A stoichiometric compartment simulator. Stocks are held in moles per (compartment, species). Each internal reaction is checked for element and charge balance when it is added, and an unbalanced reaction raises `UnbalancedReactionError`. Only declared imports and exports can change element totals.
+
+```python
+from closedloop.sim import System, Reaction, constant, first_order, available
+
+s = System()
+s.set_stock("cabin", "O2", 100.0)
+s.set_stock("cabin", "CH2O", 30.0)
+s.add_reaction(Reaction(
+    "respiration",
+    {("cabin", "CH2O"): -1, ("cabin", "O2"): -1, ("cabin", "CO2"): 1, ("cabin", "H2O"): 1},
+    available(constant(1.0), ("cabin", "CH2O"), ("cabin", "O2")),
+))
+res = s.simulate(t_end=10.0)
+res.stocks                  # mol over time
+res.element_inventory()     # element totals over time
+res.boundary_flux()         # cumulative net imports per element
+res.conservation_error()    # inventory change minus boundary flux
+```
+
+`examples/gas_loop.py` runs a two-compartment carbon and oxygen loop. Its parameter values are arbitrary demonstration inputs and are not physiological data.
+
+## Verification
+
+- Molar masses are tested against sums of standard atomic weights.
+- The simulator reproduces the analytic solution for first-order decay.
+- A closed two-compartment loop holds C, H, and O totals constant to within 1e-9 relative over the run.
+- With imports and exports, inventory change equals cumulative boundary flux to within 1e-9 mol.
+- The leak fit recovers a known exchange rate from synthetic data.
+
+No comparison against measured chamber or facility data has been made.
+
+## Scope and limits
+
+The simulator has no built-in crop, crew, or waste-processor models and ships no physiological parameters. Rate laws and their parameters are user inputs. Stocks are well mixed within each compartment. There is no energy balance, gas-phase pressure model, or pH equilibrium.
+
+Relation to SIMOC: SIMOC (https://github.com/overthesun/simoc, commit 95f8c60 inspected on 2026-11-29) tracks named currencies such as `o2`, `co2`, `fertilizer`, `biomass`, and individual food crops in `data_files/currency_desc.json`. A keyword search of that repository found no element-level budget or stoichiometric balance check. This package addresses that narrower problem and does not replace SIMOC's habitat model.
+
+## License
+
+MIT.
