@@ -20,6 +20,8 @@ __all__ = [
     "element_ledger",
     "element_budget",
     "element_closure",
+    "period_budget",
+    "element_transfers",
 ]
 
 _REQUIRED = ("source", "sink", "species", "mass")
@@ -121,3 +123,37 @@ def element_closure(
     out = out[out["demand"] > 0]
     out["closure"] = 1.0 - out["resupplied"] / out["demand"]
     return out.sort_index()
+
+
+def period_budget(ledger: pd.DataFrame, boundary: str = "external") -> pd.DataFrame:
+    """Element budgets for each accounting period, with running totals.
+
+    The ledger needs a ``period`` column (a date, week number, or crop cycle).
+    The result is indexed by period and element and adds
+    ``cumulative_net_accumulation``, the running sum of imports minus exports.
+    Periods are ordered by sorting their labels.
+    """
+    if "period" not in ledger.columns:
+        raise ValueError("ledger needs a 'period' column")
+    frames = []
+    for period, group in ledger.groupby("period", sort=True):
+        b = element_budget(group.drop(columns="period"), boundary)
+        b.insert(0, "period", period)
+        frames.append(b.reset_index())
+    out = pd.concat(frames, ignore_index=True)
+    out["cumulative_net_accumulation"] = out.groupby("element")["net_accumulation"].cumsum()
+    return out.set_index(["period", "element"])
+
+
+def element_transfers(ledger: pd.DataFrame, element: str) -> pd.DataFrame:
+    """Total transfer of one element between each pair of compartments.
+
+    Returns the columns ``source``, ``sink``, ``amount``, ready to pass to a
+    flow-network tool.
+    """
+    el = element_ledger(ledger)
+    sel = el[el["element"] == element]
+    if sel.empty:
+        raise ValueError(f"the ledger moves no {element}")
+    out = sel.groupby(["source", "sink"], sort=True)["mass"].sum().rename("amount").reset_index()
+    return out

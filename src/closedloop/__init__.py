@@ -8,7 +8,9 @@ from .metrics import (
     element_budget,
     element_closure,
     element_ledger,
+    element_transfers,
     material_closure,
+    period_budget,
     residence_time,
     time_to_depletion,
 )
@@ -22,7 +24,7 @@ __all__ = [
     "parse_formula", "molar_mass", "element_moles", "element_mass",
     "LeakFit", "fit_leak_rate",
     "material_closure", "residence_time", "time_to_depletion",
-    "element_ledger", "element_budget", "element_closure",
+    "element_ledger", "element_budget", "element_closure", "period_budget", "element_transfers",
     "System", "Reaction", "UnbalancedReactionError",
     "sizing", "biomass_stoichiometry", "size_crop_area",
 ]

@@ -46,6 +46,8 @@ Closure is defined here as `1 - resupplied / required`. Check this against the d
 
 Also included: `material_closure`, `residence_time`, and `time_to_depletion`.
 
+For a season or a multi-week run, add a `period` column to the ledger. `cl.period_budget(ledger)` returns the element budget of each period with a running net accumulation. `cl.element_transfers(ledger, "N")` returns the total transfer of one element between each pair of compartments, in the form `enaflow.from_transfers` accepts.
+
 ### `closedloop.leak`
 
 Fits the air exchange rate of a sealed volume from a tracer decay record. The model is a well-mixed volume with a constant exchange rate and no internal tracer source.
