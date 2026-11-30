@@ -79,6 +79,26 @@ res.conservation_error()    # inventory change minus boundary flux
 
 `examples/gas_loop.py` runs a two-compartment carbon and oxygen loop. Its parameter values are arbitrary demonstration inputs and are not physiological data.
 
+### `closedloop.audit`
+
+Audits element conservation in the output of any mass-balance model. Input is a long table of stocks (`time`, `species`, `amount`, optionally `compartment`) and, for open systems, a table of cumulative net imports (`time`, `species`, `cumulative`).
+
+```python
+result = cl.audit_conservation(stocks, boundary, unit="mol")
+result.summary     # per element: initial, final, boundary_net, max_abs_residual, passed
+result.passed
+```
+
+```
+python -m closedloop.audit stocks.csv --boundary boundary.csv
+```
+
+The command exits with status 1 when any element fails, so it can gate a model's test suite.
+
+### Sizing calculator
+
+`closedloop.sizing` and the browser page `web/index.html` compute the crop area needed to balance crew oxygen demand, carbon dioxide output, and food demand at steady state. Biomass composition is an input, written per carbon as CH_xO_yN_z with an ammonium or nitrate nitrogen source. The default is carbohydrate. Mineral content is ignored, and the result is a steady-state estimate. `tests/test_sizing.py` confirms that the synthesis reaction balances for every composition tested, and `tests/test_web_sizing.py` checks the browser arithmetic against the Python function.
+
 ## Verification
 
 - Molar masses are tested against sums of standard atomic weights.
@@ -86,6 +106,7 @@ res.conservation_error()    # inventory change minus boundary flux
 - A closed two-compartment loop holds C, H, and O totals constant to within 1e-9 relative over the run.
 - With imports and exports, inventory change equals cumulative boundary flux to within 1e-9 mol.
 - The leak fit recovers a known exchange rate from synthetic data.
+- The audit detects an injected 0.25 mol carbon loss and reports its size.
 
 No comparison against measured chamber or facility data has been made.
 

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crop area sizing calculator</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 860px; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 8px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 8px; }
+  form { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px 20px; }
+  label { display: block; font-size: 14px; }
+  input, select { font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; margin-top: 2px; }
+  button { font: inherit; padding: 7px 14px; cursor: pointer; }
+  .actions { margin: 16px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(128,128,128,.35); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { border-left: 3px solid currentColor; padding: 6px 12px; margin: 16px 0; opacity: .85; font-size: 14px; }
+  #error { font-weight: 600; margin: 8px 0; }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+<h1>Crop area sizing calculator</h1>
+<p>Steady-state estimate of the growing area needed to balance crew oxygen demand, carbon dioxide output, and food demand. All rates are per day.</p>
+<form id="f" onsubmit="return false">
+  <label>Crew members<input name="crew" type="number" min="1" step="1"></label>
+  <label>Oxygen demand, kg per crew member<input name="o2_demand_kg" type="number" min="0" step="any"></label>
+  <label>Carbon dioxide output, kg per crew member<input name="co2_output_kg" type="number" min="0" step="any"></label>
+  <label>Total dry biomass productivity, g per m2<input name="biomass_g_m2" type="number" min="0" step="any"></label>
+  <label>Harvest index, 0 to 1 <small>(optional)</small><input name="harvest_index" type="number" min="0" max="1" step="any"></label>
+  <label>Dry food demand, kg per crew member <small>(optional)</small><input name="food_demand_kg" type="number" min="0" step="any"></label>
+  <label>Available growing area, m2 <small>(optional)</small><input name="area_m2" type="number" min="0" step="any"></label>
+  <label>Stored oxygen, kg <small>(optional)</small><input name="o2_buffer_kg" type="number" min="0" step="any"></label>
+  <label>Biomass hydrogen per carbon<input name="biomass_h" type="number" min="0" step="any" value="2"></label>
+  <label>Biomass oxygen per carbon<input name="biomass_o" type="number" min="0" step="any" value="1"></label>
+  <label>Biomass nitrogen per carbon<input name="biomass_n" type="number" min="0" step="any" value="0"></label>
+  <label>Nitrogen source<select name="nitrogen_source"><option value="ammonium">ammonium</option><option value="nitrate">nitrate</option></select></label>
+</form>
+<div class="actions">
+  <button id="go">Calculate</button>
+  <button id="example">Load example values</button>
+</div>
+<div id="error" role="alert"></div>
+<div id="out"></div>
+<h2>Method</h2>
+<p>Dry biomass is written per mole of carbon as CH<sub>x</sub>O<sub>y</sub>N<sub>z</sub>. Forming it from CO2, water, and the nitrogen source releases 1 + (x &minus; 3z)/4 &minus; y/2 mol of O2 per mol of carbon with ammonium, and 1 + x/4 + 5z/4 &minus; y/2 with nitrate. The default composition, CH2O with no nitrogen, is carbohydrate: 1.466 g of CO2 taken up and 1.066 g of O2 released per gram. Enter a measured elemental composition to replace it. Mineral content is ignored. Crew respiration and crop growth do not exchange O2 and CO2 in the same ratio, so the areas needed for oxygen and for carbon dioxide differ. Results are steady-state estimates and do not replace a dynamic model.</p>
+<p class="note">Example values: oxygen demand 0.818 kg and carbon dioxide output 1.04 kg per crew member per day are the NASA Baseline Values and Assumptions Document figures as cited in Frontiers in Space Technologies (2024), doi:10.3389/frspt.2024.1461389. Wheat total biomass of 23 g per m2 per day is the lower end of the 23 to 40 range reported for the NASA Biomass Production Chamber in NASA/TM-20205008832. The crew size of 4 is arbitrary, and the example keeps the carbohydrate composition. Check each value against its source before use.</p>
+<script src="sizing.js"></script>
+<script>
+const form = document.getElementById("f");
+const ROWS = [
+  ["o2_per_m2_g", "Oxygen released per m2", "g"], ["co2_per_m2_g", "Carbon dioxide taken up per m2", "g"],
+  ["edible_per_m2_g", "Edible biomass per m2", "g"], ["crew_o2_demand_kg", "Crew oxygen demand", "kg"],
+  ["crew_co2_output_kg", "Crew carbon dioxide output", "kg"], ["area_for_o2_m2", "Area to meet oxygen demand", "m2"],
+  ["area_for_co2_m2", "Area to take up all carbon dioxide", "m2"], ["area_for_food_m2", "Area to meet food demand", "m2"], ["assimilation_quotient", "Crop assimilation quotient, CO2 per O2", "mol/mol"],
+  ["o2_supply_kg", "Oxygen supplied by available area", "kg"], ["o2_closure", "Oxygen closure", "fraction"],
+  ["co2_removal_fraction", "Carbon dioxide removed", "fraction"], ["food_closure", "Food closure", "fraction"],
+  ["o2_deficit_kg", "Oxygen deficit", "kg"], ["o2_days_to_depletion", "Days until stored oxygen runs out", "day"]
+];
+function read() {
+  const o = {};
+  for (const el of form.elements) if (el.name) o[el.name] = el.tagName === "SELECT" ? el.value : (el.value === "" ? null : Number(el.value));
+  return o;
+}
+function calc() {
+  const err = document.getElementById("error"), out = document.getElementById("out");
+  err.textContent = ""; out.innerHTML = "";
+  let r;
+  try { r = Sizing.size(read()); } catch (e) { err.textContent = e.message; return; }
+  const fmt = v => Math.abs(v) >= 100 ? v.toFixed(1) : v.toPrecision(4);
+  const rows = ROWS.filter(x => r[x[0]] !== undefined && r[x[0]] !== null)
+    .map(x => "<tr><td>" + x[1] + '</td><td class="num">' + fmt(r[x[0]]) + "</td><td>" + x[2] + "</td></tr>");
+  out.innerHTML = "<h2>Results</h2><table><thead><tr><th>Quantity</th><th>Value</th><th>Unit</th></tr></thead><tbody>" + rows.join("") + "</tbody></table>";
+}
+document.getElementById("go").addEventListener("click", calc);
+document.getElementById("example").addEventListener("click", () => {
+  const ex = { crew: 4, o2_demand_kg: 0.818, co2_output_kg: 1.04, biomass_g_m2: 23, biomass_h: 2, biomass_o: 1, biomass_n: 0, nitrogen_source: "ammonium" };
+  for (const el of form.elements) if (el.name) el.value = ex[el.name] ?? "";
+  calc();
+});
+</script>
+</body>
+</html>
